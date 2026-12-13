@@ -99,7 +99,7 @@ const factory = new Function(
   'PLATFORM_ORDER',
   'PLATFORM_LABELS',
   'PanelSkeleton',
-  'CARD_ICON',
+  'iconGlyph',
   'BusyOverlay',
   'AccountRow',
   'ModelRow',
@@ -111,10 +111,16 @@ const factory = new Function(
 )
 
 const Stub = () => null
+/** 图标字形的替身：记下参数，便于断言"标题栏用的是内联字形而不是位图"。 */
+const iconCalls = []
+const IconGlyphStub = (size, strokeWidth) => {
+  iconCalls.push({ size, strokeWidth })
+  return { type: 'span', props: { 'data-icon-glyph': true, 'data-size': size } }
+}
 const HuaweiCard = factory(
   h, t, useState, useRef, useCallback, useEffect, useMemo,
   async () => ({ ok: false, status: 599, json: async () => ({}) }),
-  () => 0, () => {}, '/x', ['officeace', 'codearts'], { officeace: '果办 OfficeAce', codearts: '码道 CodeArts' }, Stub, Stub, Stub, Stub, Stub, Stub, {},
+  () => 0, () => {}, '/x', ['officeace', 'codearts'], { officeace: '果办 OfficeAce', codearts: '码道 CodeArts' }, IconGlyphStub, Stub, Stub, Stub, Stub, Stub, {},
 )
 
 function render(surface) {
@@ -154,6 +160,8 @@ const legacyTags = tags(legacyTree)
 check('旧模式根节点仍是 li', legacyTree.type === 'li', `实际: ${legacyTree.type}`)
 check('旧模式仍渲染折叠标题栏', legacyTags.includes('button'))
 check('旧模式仍有标题文案', textOf(legacyTree).includes(t('card.title')))
+check('标题栏图标是内联字形（不是位图）', iconCalls.length > 0, JSON.stringify(iconCalls))
+check('旧模式不出现 <img> 图标', !legacyTags.includes('img'))
 
 if (failed > 0) {
   console.error(`\n${failed} 项失败`)
