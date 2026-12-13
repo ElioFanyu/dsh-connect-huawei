@@ -2,6 +2,55 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 2.2.2 — 2026-12-13
+
+修两个果办显示问题：**同一个账号被记成两条**、**积分只算套餐没算赠送**。
+
+### 1. 一个账号显示成两个
+
+现象：卡片上果办出现两个账号，一个正常（`newshawn2025`，有积分），另一个是
+`HSTA46JGQLR5O47OV09O` 这种大写串、积分永远是 `—`，但用户只登录过一次果办。
+
+根因有两条，叠在一起：
+
+1. **身份 id 取法不一致**。桌面端「同步登录态」写下的 providerState 有 `user_id`
+   （`6ef3ef4…`），而扫码登录换来的 STS **没有** `user_id`，旧代码于是退到用 AK
+   派生 id（`HSTA…`）。同一个账号因此被记成两条记录。
+2. **`refreshOfficeAceGateway()` 用替换而不是合并**写回 `officeAce` 字段，把同步时
+   抄下来的 `iam` / `refresh` 抹掉了——于是扫码登录过来的那条永远读不到云端额度。
+
+改法：
+
+- `resolveIdentity('officeace')` 改为**先问云端**（`/v1/subscription/resources` 的
+  `subscriber_user_id`，与 providerState 的 `user_id` 同值），拿不到才退回 AK；
+- `refreshOfficeAceGateway()` 改成合并写，保留 `iam` / `refresh`；
+- 新增 `reconcileOfficeAceAccounts()`：启动同步后与每次登录成功后各跑一次，用
+  OAuth 凭证把 AK 键的记录问出真实 `subscriber_user_id`，若已存在同名记录就合并
+  （凭证互补：OAuth 续期凭证、网关、IAM 全带过去），然后删掉多余那条，并顺手清掉
+  `credits.json` 里失效 id 的缓存条目。
+
+### 2. 积分显示 500，实际 2902.18
+
+根因：`/v1/subscription` 的 `skus[].quotas` 只是**套餐**额度（体验版 500），而账号
+真实余额还包含赠送积分（新用户福利 4000、每日签到 50…），它们放在 `bonus_skus` 里。
+
+并且 `bonus_skus[].current_value` 的语义是「**已消耗**」，不是「已领取」：
+实测新用户福利 `points=4000`、`current_value=1597.82`，官方客户端显示剩余 2902.18
+= `(4000 − 1597.82) + (500 − 0)`。所以：
+
+```
+total = Σ quota.sku_value      + Σ bonus.points
+used  = Σ quota.current_value  + Σ bonus.current_value
+```
+
+现在卡片显示 `2902.18 / 4550`，与官方客户端一致；额度分组里也多了一条「赠送积分」，
+余额构成看得见。
+
+顺带修掉签到误判：以前用 `current_value >= points` 判断"今天签过没有"，而领了但还
+没用掉的记录 `current_value` 是 0，会误判成没签、接着重复领取（上游回
+`OfficeAce.11020001 内部服务器错误`）。现在以 `bonus` 记录的 `effective_time` 是否
+落在今天为准，并把 `11020001` 当作"已领"处理。
+
 ## 2.2.1 — 2026-12-13
 
 只做性能：**打开设置页不再转圈，点每一个按钮不再等好几秒**。

@@ -45,6 +45,14 @@ const subscriptionFixture = {
   ],
   bonus_skus: [
     {
+      activity_id: 'bonus-new-user-2026',
+      activity_name: '新用户专属福利',
+      points: '4000',
+      current_value: '1597.821419293308',
+      effective_time: '2026-11-05T06:52:01.976Z',
+      expired_time: '2027-02-03T06:52:01.976Z',
+    },
+    {
       activity_id: 'bonus-daily-checkin-2026',
       activity_name: '每日签到有礼',
       points: '50',
@@ -57,14 +65,29 @@ const subscriptionFixture = {
 }
 
 const subscription = parseOfficeAceCloudSubscription(subscriptionFixture)
-check('额度取 officeace_points 的总额/已用', subscription?.total === 500 && subscription?.used === 0)
-check('剩余 = 总额 - 已用', subscription?.remain === 500)
-check('额度分组把积分与搜索次数都列出来', subscription?.groups?.length === 2)
+/**
+ * 官方客户端显示 2902.18：套餐 500 + 赠送 4050 − 已用 1647.82。
+ * 这正是用户报的"我有 2900 积分，插件显示 500"——只算套餐就是 500。
+ */
+check(
+  '积分合计把赠送积分算进去（500 + 4050）',
+  subscription?.total === 4550,
+  `total=${subscription?.total}`,
+)
+check('已用 = 套餐已用 + 赠送已消耗', Math.abs((subscription?.used ?? 0) - 1647.82) < 0.01, `used=${subscription?.used}`)
+check('剩余 = 2902.18（与官方客户端一致）', Math.abs((subscription?.remain ?? 0) - 2902.18) < 0.01, `remain=${subscription?.remain}`)
+check('额度分组额外列出赠送积分', subscription?.groups?.length === 3)
+const bonusGroup = (subscription?.groups ?? []).find((group) => group.key === 'bonus')
+check(
+  '赠送积分分组口径正确',
+  bonusGroup?.total === 4050 && Math.abs((bonusGroup?.remaining ?? 0) - 2402.18) < 0.01,
+  JSON.stringify(bonusGroup),
+)
 check('搜索次数分组不算进积分', subscription?.total !== 200)
 check('套餐名与状态', subscription?.planName === '个人体验版' && subscription?.planStatus === 'SUBSCRIBED')
 
 const claimed = checkInFromCloudSubscription(subscription)
-check('签到状态：currentValue 已满额 => 已领', claimed?.claimed === true)
+check('签到状态：当日 bonus 记录存在 => 已领', claimed?.claimed === true)
 check('签到分值取这个账号实际能拿的数（trial=50，不是活动页的 100）', claimed?.points === 50)
 check('签到状态带来源，便于卡片说清是云端还是本机', claimed?.source === 'cloud')
 
@@ -75,7 +98,41 @@ const halfClaimed = parseOfficeAceCloudSubscription({
   ...subscriptionFixture,
   bonus_skus: [{ activity_id: 'bonus-daily-checkin-2026', points: '50', current_value: '0' }],
 })
-check('currentValue=0 => 未领', checkInFromCloudSubscription(halfClaimed)?.claimed === false)
+/**
+ * current_value 是"已消耗"：领了但还没用掉时它是 0。这时**不能**判成"没领"，
+ * 否则会重复领取，上游回 `OfficeAce.11020001 内部服务器错误`。
+ */
+const claimedButUnused = parseOfficeAceCloudSubscription({
+  ...subscriptionFixture,
+  bonus_skus: [
+    {
+      activity_id: 'bonus-daily-checkin-2026',
+      points: '50',
+      current_value: '0',
+      effective_time: new Date().toISOString(),
+    },
+  ],
+})
+check(
+  '领了但没消耗（current_value=0，今天生成）仍判为已领',
+  checkInFromCloudSubscription(claimedButUnused)?.claimed === true,
+)
+check(
+  '没有当日记录 => 未领',
+  checkInFromCloudSubscription(
+    parseOfficeAceCloudSubscription({
+      ...subscriptionFixture,
+      bonus_skus: [
+        {
+          activity_id: 'bonus-daily-checkin-2026',
+          points: '50',
+          current_value: '0',
+          effective_time: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    }),
+  )?.claimed === false,
+)
 
 check('空响应不产出假数据', parseOfficeAceCloudSubscription({}) === undefined)
 
