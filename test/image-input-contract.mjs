@@ -1,5 +1,5 @@
 /**
- * 锁住 DSH 0.2.x 的图片输入契约。
+ * 锁住 DSH 0.2.x 起、0.3.0 又加严的图片输入契约。
  *
  * ## 这个测试要挡的是什么
  *
@@ -17,6 +17,15 @@
  * 断言"我们传了 resolveAttachments"只能证明我们写了那一行，不能证明宿主要求
  * 它。下面第一组检查直接读安装目录里的 `dsh-llm-pi-ai` 源码，确认这个契约
  * 仍然存在；如果将来宿主把它改成可选，这组检查会失效并提醒我们放宽。
+ *
+ * ## 0.3.0 追加的那一半
+ *
+ * 0.3.0 起宿主不再读 `requestImageMaxBytes` 而读**解算后**的 `maxImageBytes`，
+ * 并新增 `requestImageBudgetCount` 作为合计预算的除数（单图额度 =
+ * `maxRequestImageBytes / requestImageBudgetCount`）。本插件自己构造
+ * `ResolvedPiAiProviderProfile`、不经过宿主的解算器，所以这两个字段必须自己写：
+ * 缺 `requestImageBudgetCount` 时那次除法得 `NaN`，图片请求会在 resize 阶段拿到
+ * `NaN` 字节上限——同样只在发图时才炸。
  */
 import { readFileSync, openSync, readSync, closeSync, existsSync } from 'node:fs'
 
@@ -83,6 +92,18 @@ if (hostAdapter === null) {
     '宿主仍在 profiles() 里读 piProvider',
     /profile\.piProvider !== void 0/.test(hostAdapter),
   )
+  // 0.3.0 起的解算后字段：单图上限读 maxImageBytes，单图额度按 requestImageBudgetCount 平摊。
+  // 这两条只要有一条变了，"自己构造 Resolved profile" 的那套字段名就得跟着改。
+  check(
+    '宿主仍按 requestImageBudgetCount 平摊合计预算',
+    /profile\.requestImageBudgetCount/.test(hostAdapter),
+    '宿主改了解算字段名；adapter.mjs 里的 REQUEST_IMAGE_BUDGETS 也要同步',
+  )
+  check(
+    '宿主仍读解算后的 maxImageBytes（而不是 requestImageMaxBytes）',
+    /profile\.maxImageBytes/.test(hostAdapter),
+    '宿主改回读原始字段或换了名字；adapter.mjs 要跟着改，否则单图上限静默回落到目录默认值',
+  )
 }
 
 // ---- 第二组：我们确实把两个回调交给了适配器 --------------------------------
@@ -127,6 +148,15 @@ check(
   /maxRequestImageBytes/.test(adapterSrc) &&
     /requestImagePixelBudget/.test(adapterSrc) &&
     /requestImageMaxBytes/.test(adapterSrc),
+)
+check(
+  'profile 覆盖了 0.3.0 的解算字段（maxImageBytes / requestImageBudgetCount）',
+  /maxImageBytes:\s*\d/.test(adapterSrc) && /requestImageBudgetCount:\s*\d/.test(adapterSrc),
+  '少了 requestImageBudgetCount，平摊除法得 NaN；少了 maxImageBytes，单图上限会回落到目录默认值',
+)
+check(
+  'profile 覆盖了 0.3.0 的图片张数上限与省略步长',
+  /maxRequestImages:\s*\d/.test(adapterSrc) && /imageOffloadCountQuantum:\s*\d/.test(adapterSrc),
 )
 
 if (failed > 0) {
