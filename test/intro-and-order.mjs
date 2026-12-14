@@ -49,7 +49,14 @@ check('客户端声明了 PLATFORM_ORDER', clientOrder !== null)
 if (hostOrder !== null && clientOrder !== null) {
   const host = parseList(hostOrder[1])
   const client = parseList(clientOrder[1])
-  check('平台列表含且仅含两个平台', host.length === 2 && client.length === 2, `host=${host} client=${client}`)
+  // 平台数量由宿主 PLATFORMS 决定（2.3.0 起是三个：码道 / 果办 / Deveco）。
+  // 这里只断言两边**数量一致且非空**，不写死具体个数——否则每加一个平台
+  // 都要改这条断言，而它想守的其实是"两份清单不许漂移"。
+  check(
+    '两个文件的平台数量一致',
+    host.length === client.length && host.length > 0,
+    `host=${host} client=${client}`,
+  )
   check('码道排在第一（左右顺序）', host[0] === 'codearts' && client[0] === 'codearts', `host=${host} client=${client}`)
   check(
     '宿主与客户端的顺序完全一致',

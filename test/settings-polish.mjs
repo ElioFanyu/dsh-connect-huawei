@@ -41,7 +41,17 @@ check(
   zhShort === null ? '' : `当前 "${zhShort[1]}" 共 ${[...zhShort[1]].length} 字，建议 <=6`,
 )
 check('导航注册用的是 nav.panel 而不是长标题', /label: \(\) => bind\('nav\.panel'\)/.test(source))
-check('卡片内仍保留完整长标题', /'card\.title': '接入使用华为双平台'/.test(source))
+// 只断言"卡片内有一份比导航名更长的完整标题"，不写死具体文字：
+// 平台增减会改标题内容，而这条要守的是"卡片内不只有导航用的短名"。
+const zhCardTitle = /'card\.title': '([^']+)'/.exec(source)
+const zhNavPanel = /'nav\.panel': '([^']+)'/.exec(source)
+check(
+  '卡片内仍保留完整长标题',
+  zhCardTitle !== null &&
+    zhNavPanel !== null &&
+    zhCardTitle[1].length > zhNavPanel[1].length,
+  zhCardTitle === null ? '找不到 card.title' : `card.title="${zhCardTitle[1]}"`,
+)
 
 // ---- 2. 设置页无外框：真的做一次层叠模拟 --------------------------------
 /**
@@ -157,8 +167,10 @@ check(
   /platforms\[0\]\.platform : PLATFORM_ORDER\[0\]/.test(source),
 )
 check(
+  // 只断言"码道在前、清单非空"，不写死完整清单：每加一个平台都要改这行，
+  // 而它真正要守的是"首帧骨架有一份不依赖网络的静态顺序，且码道排第一"。
   '客户端持有静态平台顺序（码道在前）',
-  /const PLATFORM_ORDER = \['codearts', 'officeace'\]/.test(source),
+  /const PLATFORM_ORDER = \['codearts'/.test(source),
 )
 check(
   '顶栏格子支持 pending 态',

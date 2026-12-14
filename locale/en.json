@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "dsh-connect-huawei",
-    "description": "Connects Huawei's CodeArts (码道) and OfficeAce (果办) to DSH: two provider routes, an account pool with automatic failover, per-account credit balances, per-model selection with image-input capability, a concurrency gate for CodeArts sessions, daily check-in on both platforms (auto check-in on by default), and a compact credit pill in the composer. OfficeAce credits, rates and check-in go through the cloud, so the desktop app is not required to stay open."
+    "description": "Connects Huawei's CodeArts (码道), OfficeAce (果办) and Deveco Code to DSH: three provider routes, an account pool with automatic failover, per-account credit balances, per-model selection with image-input capability, a concurrency gate for CodeArts sessions, daily check-in on CodeArts and OfficeAce (auto check-in on by default), and a compact credit pill in the composer. OfficeAce credits, rates and check-in go through the cloud, so the desktop app is not required to stay open; Deveco reuses the local DevEco Code sign-in and its quota resets hourly."
   }
 }

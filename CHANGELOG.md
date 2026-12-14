@@ -2,6 +2,117 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 2.3.0 — 2026-12-14
+
+新增第三个平台 **Deveco Code**，与前两个同构（第三条 provider 路由、账号池、
+逐模型勾选、图片输入能力、额度读数）。
+
+### 它是怎么接进来的
+
+Deveco 不像码道那样有独立的账号体系，也不像果办那样把凭证放 Windows 凭据管理器：
+它的登录态由 **DevEco Code 官方客户端**持有，本插件**只读**，不写、不续期。
+
+凭据是两个文件、两层 AES-256-GCM 加密：
+
+```
+~/.config/deveco/keys/kek-vN.bin   32 字节 KEK（明文）
+~/.config/deveco/token.dek         用 KEK 加密的 DEK
+~/.config/deveco/token.enc         用 DEK 加密的 JWT（1556 字符）
+~/.local/share/deveco/auth.json    用 DEK 加密的 accessToken（136 字符）
+```
+
+### 三个实测踩出来的坑
+
+这三个都不是"看文档能知道"的事，写在这里免得以后重踩：
+
+1. **Bearer 必须用 accessToken，不能用 JWT。**
+   登录态里 JWT 看着更像令牌（1556 字符、三段、带 claims），但拿它发请求得到
+   `errorCode:5002 Request parameter error. authorization length is greater than 1000.`
+   ——服务端对 `Authorization` 有 1000 字符硬上限。136 字符的 accessToken 才是给
+   网关用的，JWT 只用于本地解析 userId。
+
+2. **对话必须 `stream:true`。**
+   传 `false` 会被拒：`Stream Chat request for Model Service error: argument stream is false`。
+   所以 `openDevecoChat` 强制覆盖成 `true`，不管调用方传了什么。
+
+3. **少了 `Chat-Id` / `Session-Id` 会被拒。**
+   报错文案是 `SSE request missing header:X-DevEco-Task or Chat-Id`，但
+   `X-DevEco-Task` 本身有长度限制（写长了报 `is too long`），`Chat-Id` 没有——
+   用 `Chat-Id`（无横线 UUID）。
+
+另外 `token.dek` 的密文字段叫 **`encryptedDek`** 而不是 `ciphertext`（官方客户端两个
+不同编码函数产出的），复用同一个形状校验会让整个登录态被判成"没登录"。
+
+### 额度
+
+`POST /sse/codeGenie/queryUsageQuota` 返回按小时/周/月三档的配额，每档下面是
+逐模型的 `{total, used, remaining}`。各模型给的是**同一份池子**的不同口径（实测
+每个模型都是同一个数），所以整体取最大值而不是相加——相加会把 5 亿算成 100 亿。
+
+Deveco 没有签到活动（额度按小时/天自动重置），所以 `checkInAccount` 对它直接返回
+`skipped`，卡片上也不显示签到那一列。
+
+### 联调阶段修掉的四个问题
+
+合并前在真实 DSH 里逐个跑通时暴露出来的，都是"单测看不出来、只有真跑才现形"的：
+
+1. **切到 Deveco 页就整页白屏。**
+   `enabledSet` 可以是 `null`（= 不限制，全选），模型页却直接读 `enabledSet.size`。
+   前两个平台的 prefs 里碰巧都存了具体清单，从没走到 `null` 分支；新平台第一次
+   落地时的默认值恰好是 `null`，于是 `null.size` 抛 `TypeError`，React 卸载整棵树。
+   这个 bug 在加 Deveco **之前就在**，只是没人踩到。
+
+2. **积分那一格显示「—」。**
+   `creditNumbers()` 只认 `{total:{…}}` 与 `{total,used,remain}` 两种形状，而
+   Deveco 是 `{hourly, primary:{total,used,remaining}}`——字段叫 `remaining`
+   而不是 `remain`。另外它的量级是 5 亿 token，直接打印会把表格撑变形，所以新增
+   `formatCredits()`：过万缩写为「万/亿」，剩余用四位有效数字（`4.9995亿 / 5亿`），
+   既不出格也能看出"几乎没消耗"。
+
+3. **对话报 `Stream ended without finish_reason`。**
+   两个原因叠在一起：
+   - **凭证形状**：shim 传给 `openDevecoChat` 的是 `account.deveco` 对象，而函数
+     按字符串拼接头部，得到 `Bearer [object Object]`。上游对无效令牌返回的是
+     **HTTP 200 + 错误 JSON**，旧代码只看 `response.ok` 就当"成功开流"，把一个
+     空流透传给宿主。
+   - **SSE 被"整理"坏了**：原来的透传逐行重组（跳过 `id:` 行、每行补 `\n\n`、
+     末尾再补一个 `[DONE]`），把空行也当成事件吐出去。上游本身就是标准 OpenAI
+     SSE，一个字节都不该改——现在改为与果办相同的原样字节透传。
+
+   另外顺手让 `classifyDevecoFailure` 先剥离两种 200 错误壳
+   （`{errorCode,errorMsg}` 与 `{error:{message}}`）再匹配，这样"令牌失效"
+   会如实报成 401 而不是超时。
+
+4. **错误边界没生效。**
+   上一轮加的 `SafeCard` 只包了旧插件页，`settings.section` 注册的仍是裸
+   `HuaweiCard`，所以真出问题时还是纯白屏（而不是我承诺的错误提示）。现在两条
+   注册路径都走 `SafeCard`。
+
+这四条都在真实链路上验证过：起真 shim + 用 OpenAI SDK 打它（DSH 走的就是这条
+路），两个模型都能拿到 `finish_reason: stop` 与非空正文。
+
+### 顺手做的两处收敛
+
+- 三处散落的 `platform === 'codearts' ? A : B` 凭证判断收敛成 `hasCredentialOf()`。
+  以前每加一个平台要在五六个地方各改一遍，漏一处就是"有账号却显示没有凭证"。
+- 诊断面板的"上游主机"与"倍率来源"从三元表达式改成表（`PLATFORM_HOSTS`）。
+  原来的写法会把第三个平台显示成"果办的主机"，一个纯展示错误却会误导排查方向。
+
+### 测试
+
+- `test/intro-and-order.mjs` 与 `test/settings-polish.mjs` 里两条断言原本写死了
+  `['codearts', 'officeace']`，改成"码道在前且两份清单数量一致"。它们要守的是
+  "宿主与客户端的平台清单不许漂移"，不是具体几个平台。
+- 11 个测试全过。
+
+### 已知限制
+
+- **不续期**：accessToken 过期后需要重开 DevEco Code（它会自己续），本插件只读不写。
+- **倍率永远是空**：上游额度接口只给总量/已用/剩余，没有 per-token 单价，所以
+  卡片上不显示倍率——这不是"还没实现"，是"上游确实不给"。
+- `Qwen3_5_397B_A17B_w8a8_single` 预置进黑名单：它的 `tool_call_mode` 是 `none`，
+  而 DSH 每一轮都带工具，选它必然失败。
+
 ## 2.2.4 — 2026-12-13
 
 把导航图标换成**单色线稿**，与设置页左侧其它图标（技能、WorkBuddy…）同一套视觉语言。
