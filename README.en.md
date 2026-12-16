@@ -29,6 +29,7 @@ the card layout follows [`dsh-connect-workbuddy`](https://github.com/dingminhua/
 | Concurrency slots | mentioned in prose | a dedicated column with `used / limit` |
 | Check-in | none | both platforms: manual "check in now" + auto check-in (per account, local-day, backoff) |
 | OfficeAce credit source | local control plane (desktop app required) | cloud first (no desktop needed), local control plane as fallback |
+| Platform visibility | none — models are always in the picker | a per-platform "show this platform in the model picker" switch under the Models tab, independent of the account pool switch |
 
 The host-side protocol work (signing, OAuth, shim, failure classification, request disguise) is carried
 over from upstream verbatim — that is empirically derived knowledge, not something to rewrite casually.

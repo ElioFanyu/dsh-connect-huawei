@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "dsh-connect-huawei",
-    "description": "把华为「码道 CodeArts」「果办 OfficeAce」与「Deveco Code」接入 DSH：三条 provider 路由、账号池与自动换号、按账号读取积分余量、逐模型勾选与图片输入能力、码道并发会话闸门、码道与果办每日签到（默认自动签到），以及输入框里的胶囊积分读数。果办额度/倍率/签到走云端，不要求桌面端常开；Deveco 直接复用本机 DevEco Code 的登录态，额度按小时自动重置。"
+    "description": "把华为「码道 CodeArts」「果办 OfficeAce」与「Deveco Code」接入 DSH：三条 provider 路由、账号池与自动换号、按账号读取积分余量、逐模型勾选与图片输入能力、逐平台「在模型选择器里显示」总开关、码道并发会话闸门、码道与果办每日签到（默认自动签到），以及输入框里的胶囊积分读数。果办额度/倍率/签到走云端，不要求桌面端常开；Deveco 直接复用本机 DevEco Code 的登录态，额度按小时自动重置。"
   }
 }
