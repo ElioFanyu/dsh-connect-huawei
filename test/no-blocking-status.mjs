@@ -67,7 +67,13 @@ check(
 // 7. 客户端首屏先读缓存快照，再按需补一次积分。
 const clientSource = readFileSync(new URL('../lib/client/index.js', import.meta.url), 'utf8')
 check('客户端首屏不直接请求 live 状态', !/status\?live=1/.test(clientSource))
-check('客户端确有"缺积分才补刷"的一次性动作', /refresh-credits/.test(clientSource) && /creditsMissing/.test(clientSource))
+check(
+  '客户端按读取时刻判断要不要补刷（缺积分 或 fetchedAt 超龄）',
+  /refresh-credits/.test(clientSource) &&
+    /creditsStale/.test(clientSource) &&
+    /CREDITS_STALE_MS/.test(clientSource) &&
+    /creditsFetchedAt/.test(clientSource),
+)
 
 if (failed > 0) {
   console.error(`\n${failed} 项失败`)
